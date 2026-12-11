@@ -35,7 +35,7 @@ button{font:inherit;color:inherit}
 @media (max-width:899px){html,body{height:auto}.app{display:flex;flex-direction:column;height:auto}.rail{display:contents}.rail>*{margin:0 16px 16px}.top{order:1;margin-top:18px!important}#controls{order:2}.mapwrap{order:3}#results{order:4}.how{order:5}}
 </style>
 <header class="top">
-  <h1>Ethu Mood? <span id="ver" title="Page version">v12 · 11 Dec 22:26</span></h1>
+  <h1>Ethu Mood? <span id="ver" title="Page version">v13 · 11 Dec 22:22</span></h1>
   <p>Hold your phone to the music you like. We rank the bars and clubs around you in Barcelona that play that kind of sound.</p>
   <span class="badge" id="badge"></span>
 </header>
@@ -214,7 +214,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
 </main>
 </div>
 
-<script src="core.js"></script>
+<script src="core.js?v=13"></script>
 <script>
 (function () {
   'use strict';
@@ -369,7 +369,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   function refresh() { compute(); renderResults(); renderMap(); }
   function renderAll() { renderDataset(); renderChips(); renderDays(); renderRadius(); refresh(); }
 
-  fetch('venues.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  fetch('venues.json?v=13').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(rows => { state.osm = TS.fromOsmAll(rows); renderAll(); applyAll(); })
     .catch(() => { state.osmFailed = true; state.dataset = 'demo'; renderAll(); });
 
@@ -577,7 +577,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     if (M.state !== 'idle' || window.__STANDALONE__ || !/^https?:$/.test(location.protocol)) return;
     M.state = 'loading'; modelNote();
     try {
-      const mod = await import('./mp/audio_bundle.mjs');
+      const mod = await import('./mp/audio_bundle.mjs?v=13');
       const fileset = await mod.FilesetResolver.forAudioTasks('./mp/wasm');
       M.clf = await mod.AudioClassifier.createFromOptions(fileset, { baseOptions: { modelAssetPath: './mp/yamnet.tflite' }, maxResults: -1 });
       M.state = 'ready';
