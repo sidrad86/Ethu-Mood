@@ -1,0 +1,2 @@
+mp/audio_bundle.mjs and mp/wasm/*: MediaPipe Tasks Audio (Apache-2.0), see LICENSE-mediapipe.
+mp/yamnet.tflite: YAMNet audio event classifier by Google (Apache-2.0), model file from the MediaPipe model repository.
