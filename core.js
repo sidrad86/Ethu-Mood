@@ -951,10 +951,15 @@
     if (!scores || (scores['Music'] || 0) < .25) return null;
     const e = {}; let strength = 0;
     for (const k in MODEL_MAP) { let m = 0; for (const c in MODEL_MAP[k]) m = Math.max(m, (scores[c] || 0) * MODEL_MAP[k][c]); e[k] = m; strength = Math.max(strength, m); }
-    const post = {}; let z = 0; for (const k in e) { post[k] = e[k] + .02; z += post[k]; }
-    for (const k in post) post[k] /= z;
-    const heard = Object.entries(scores).filter(([c, v]) => !GENERIC_SOUNDS.has(c) && v >= .2).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c]) => c.toLowerCase());
-    return { post, strength, heard };
+    // Genre scores from the model are small even when it is right, so what counts is the ranking: sharpen it,
+    // but fall back towards "no idea" when every score is tiny.
+    const sharp = {}; let z = 0; for (const k in e) { sharp[k] = Math.pow(e[k] + .02, 1.6); z += sharp[k]; }
+    const w = Math.min(1, strength / .12), post = {}, n = Object.keys(e).length;
+    for (const k in e) post[k] = w * sharp[k] / z + (1 - w) / n;
+    const ranked = Object.entries(scores).filter(([c, v]) => !GENERIC_SOUNDS.has(c) && v >= .05).sort((a, b) => b[1] - a[1]);
+    const heard = ranked.filter(([, v]) => v >= .12).slice(0, 2).map(([c]) => c.toLowerCase());
+    const top = ranked.slice(0, 4).map(([c, v]) => c.toLowerCase() + ' ' + v.toFixed(2)).join(', ');
+    return { post, strength, heard, top };
   }
   /* Model and beat-based guesses together: the model leads when it is clear, the beat guess helps when it is not. */
   function blendFamilies(model, heur) {

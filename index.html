@@ -19,6 +19,7 @@ body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--body)}
 button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+    #ver { font-size: 12px; font-weight: 500; color: var(--muted, #8b93a7); border: 1px solid currentColor; border-radius: 999px; padding: 2px 8px; margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -34,7 +35,7 @@ button{font:inherit;color:inherit}
 @media (max-width:899px){html,body{height:auto}.app{display:flex;flex-direction:column;height:auto}.rail{display:contents}.rail>*{margin:0 16px 16px}.top{order:1;margin-top:18px!important}#controls{order:2}.mapwrap{order:3}#results{order:4}.how{order:5}}
 </style>
 <header class="top">
-  <h1>Ethu Mood?</h1>
+  <h1>Ethu Mood? <span id="ver" title="Page version">v12 · 11 Dec 22:26</span></h1>
   <p>Hold your phone to the music you like. We rank the bars and clubs around you in Barcelona that play that kind of sound.</p>
   <span class="badge" id="badge"></span>
 </header>
@@ -556,7 +557,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     const snd = TS.soundFromAudio(f);
     if (!snd || !Object.keys(snd.tags).length) { soundMsg('Could not tell the style of that sound.', true); return; }
     state.sounds.push(Object.assign({ name }, snd));
-    const dbg = (f.heard && f.heard.length ? 'Heard: ' + f.heard.join(', ') + '. ' : '') + 'Measured: level ' + Math.round(f.rmsDb) + ' dB · beat strength ' + (f.conf == null ? '?' : f.conf.toFixed(2)) + ' · bass ' + Math.round(100 * (f.bs != null ? f.bs : f.bass)) + '%' + (f.bpm ? ' · ~' + Math.round(f.bpm) + ' BPM' : '') + ' · treble ' + Math.round(100 * (f.hs || 0)) + '% · flat ' + (f.flat == null ? '?' : f.flat.toFixed(2)) + ' · kick ' + (f.kickEvery == null ? '?' : f.kickEvery.toFixed(2)) + ' · conc ' + (f.bassConc == null ? '?' : f.bassConc.toFixed(2)) + ' · hat ' + (f.hatOff == null ? '?' : f.hatOff.toFixed(2)) + ' · sync ' + (f.sync == null ? '?' : f.sync.toFixed(2));
+    const dbg = (f.heard && f.heard.length ? 'Heard: ' + f.heard.join(', ') + '. ' : '') + (f.top ? 'Model: ' + f.top + '. ' : '') + 'Measured: level ' + Math.round(f.rmsDb) + ' dB · beat strength ' + (f.conf == null ? '?' : f.conf.toFixed(2)) + ' · bass ' + Math.round(100 * (f.bs != null ? f.bs : f.bass)) + '%' + (f.bpm ? ' · ~' + Math.round(f.bpm) + ' BPM' : '') + ' · treble ' + Math.round(100 * (f.hs || 0)) + '% · flat ' + (f.flat == null ? '?' : f.flat.toFixed(2)) + ' · kick ' + (f.kickEvery == null ? '?' : f.kickEvery.toFixed(2)) + ' · conc ' + (f.bassConc == null ? '?' : f.bassConc.toFixed(2)) + ' · hat ' + (f.hatOff == null ? '?' : f.hatOff.toFixed(2)) + ' · sync ' + (f.sync == null ? '?' : f.sync.toFixed(2));
     soundMsg((snd.family ? '' : 'The style is unclear, so this pick is a loose guide only. ') + dbg, !snd.family);
     renderChips(); refresh();
   }
@@ -598,7 +599,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     if (!m) return f;
     const heur = f && f.ok ? TS.classifyFeatures(f) : null, fam = TS.blendFamilies(m, heur);
     const base = f && f.ok ? f : { ok: true, bpm: 100, conf: .05, rmsDb: f && f.rmsDb != null ? f.rmsDb : -40, bass: 0, bright: 0 };
-    return Object.assign({}, base, { fam, heard: m.heard });
+    return Object.assign({}, base, { fam, heard: m.heard, top: m.top });
   }
   async function hearNow() {
     if (state.soundBusy || L.recording || picks() >= 3) return;
