@@ -910,7 +910,7 @@
     for (const k in ll) { post[k] = Math.exp((ll[k] - mx) / T); z += post[k]; }
     for (const k in post) post[k] /= z;
     const sorted = Object.entries(post).sort((a, b) => b[1] - a[1]);
-    return { post, top: sorted[0][0], margin: sorted[0][1] - sorted[1][1], certainty: sorted[0][1] };
+    return { post, top: sorted[0][0], margin: sorted[0][1] - sorted[1][1], certainty: sorted[0][1], nobass: v.bass == null };
   }
   /* Everything measured from a recording: the tempo analysis plus the richer features. */
   function describeAudio(x, sr) {
@@ -934,14 +934,49 @@
     return { tags: tagsFromFamilies(c), family: sure ? FAMILY[c.top].label : '', guess: FAMILY[c.top].label, certainty: c.certainty, bpm: weak || (f.fam && f.conf < .15) ? null : f.bpm, weak, heard: f.heard || [] };
   }
 
+
+  /* Small speakers and phone mics colour the sound (a laptop can leave only 300-1200 Hz). Divide by the recording's own
+     average spectrum, partly (alpha), so the model hears something closer to a normal recording. Returns 16 kHz-ish audio. */
+  function equalizeForModel(x, sr, alpha) {
+    alpha = alpha == null ? .8 : alpha;
+    const dec = Math.max(1, Math.round(sr / 16000)), n = Math.floor(x.length / dec), N = 1024, H = 512, y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < dec; j++) s += x[i * dec + j]; y[i] = s / dec; }
+    const fs = sr / dec, frames = Math.floor((n - N) / H) + 1;
+    if (frames < 4) return { x: y, sr: fs };
+    const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = .5 - .5 * Math.cos(2 * Math.PI * i / N);
+    const re = new Float64Array(N), im = new Float64Array(N), K = N / 2 + 1, pw = new Float64Array(K);
+    for (let f = 0; f < frames; f++) {
+      for (let i = 0; i < N; i++) { re[i] = y[f * H + i] * win[i]; im[i] = 0; }
+      fftInPlace(re, im);
+      for (let k = 0; k < K; k++) pw[k] += re[k] * re[k] + im[k] * im[k];
+    }
+    const P = new Float64Array(K), binHz = fs / N;
+    for (let k = 0; k < K; k++) { let s = 0, c = 0; for (let j = Math.max(0, k - 4); j <= Math.min(K - 1, k + 4); j++) { s += pw[j]; c++; } P[k] = Math.sqrt(s / c / frames) + 1e-9; }
+    const mid = []; for (let k = 0; k < K; k++) if (k * binHz >= 300 && k * binHz <= 1200) mid.push(P[k]);
+    mid.sort((a, b) => a - b); const ref = mid.length ? mid[mid.length >> 1] : P[1];
+    const g = new Float64Array(K);
+    for (let k = 0; k < K; k++) { const hz = k * binHz; let v = Math.pow(ref / P[k], alpha); v = Math.max(.316, Math.min(15.8, v)); if (hz < 80 || hz > 7000) v *= .2; g[k] = v; }
+    const out = new Float32Array(n);
+    for (let f = 0; f < frames; f++) {
+      for (let i = 0; i < N; i++) { re[i] = y[f * H + i] * win[i]; im[i] = 0; }
+      fftInPlace(re, im);
+      for (let k = 0; k < K; k++) { re[k] *= g[k]; im[k] *= g[k]; if (k > 0 && k < N / 2) { re[N - k] = re[k]; im[N - k] = -im[k]; } }
+      for (let i = 0; i < N; i++) im[i] = -im[i];            // inverse FFT through the forward one
+      fftInPlace(re, im);
+      for (let i = 0; i < N; i++) out[f * H + i] += re[i] / N;
+    }
+    let pk = 1e-9; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(out[i]));
+    for (let i = 0; i < n; i++) out[i] = out[i] / pk * .8;
+    return { x: out, sr: fs };
+  }
   /* A pretrained sound model (YAMNet, runs on the device) scores 521 kinds of sound. These are the ones that
      say something about nightlife style, and how strongly each points at one of our families. */
   const MODEL_MAP = {
-    fourfloor: { 'Techno': 1, 'House music': 1, 'Electronic dance music': .9, 'Trance music': .8, 'Dance music': .6, 'Electronica': .5, 'Dubstep': .6, 'Drum and bass': .6, 'Electronic music': .35, 'Drum machine': .15 },
+    fourfloor: { 'Techno': 1, 'House music': 1, 'Electronic dance music': .9, 'Trance music': .8, 'Dance music': .6, 'Electronica': .5, 'Dubstep': .6, 'Drum and bass': .6, 'Electronic music': .35, 'Drum machine': .12 },
     urban: { 'Reggae': .7, 'Rhythm and blues': .4, 'Funk': .25, 'Music of Latin America': .25 },
-    hiphop: { 'Hip hop music': 1, 'Rapping': .8, 'Dubstep': .3, 'Drum machine': .12 },
+    hiphop: { 'Hip hop music': 1, 'Rapping': .8, 'Dubstep': .3, 'Drum machine': .25 },
     tropical: { 'Salsa music': 1, 'Music of Latin America': .6, 'Music of Africa': .4 },
-    band: { 'Rock music': 1, 'Heavy metal': .9, 'Punk rock': .9, 'Grunge': .9, 'Progressive rock': .8, 'Rock and roll': .8, 'Psychedelic rock': .8, 'Independent music': .5, 'Electric guitar': .55, 'Bass guitar': .3, 'Drum kit': .25, 'Ska': .4 },
+    band: { 'Rock music': 1, 'Heavy metal': .9, 'Punk rock': .9, 'Grunge': .9, 'Progressive rock': .8, 'Rock and roll': .8, 'Psychedelic rock': .8, 'Independent music': .5, 'Electric guitar': .55, 'Bass guitar': .25, 'Drum kit': .12, 'Ska': .4 },
     pop: { 'Pop music': 1, 'Disco': .6, 'Music of Bollywood': .3 },
     acoustic: { 'Jazz': 1, 'Flamenco': .9, 'Blues': .8, 'Folk music': .8, 'Swing music': .8, 'Classical music': .7, 'Soul music': .6, 'Country': .6, 'Saxophone': .5, 'Acoustic guitar': .4, 'Orchestra': .35, 'Gospel music': .4, 'Piano': .3, 'Opera': .3 }
   };
@@ -964,7 +999,7 @@
   /* Model and beat-based guesses together: the model leads when it is clear, the beat guess helps when it is not. */
   function blendFamilies(model, heur) {
     if (!model) return null;
-    const w = heur ? Math.max(0, Math.min(.6, .6 - model.strength * 2)) : 0, post = {};
+    const w = heur ? Math.max(0, Math.min(heur.nobass ? .15 : .6, .6 - model.strength * 2)) : 0, post = {};
     for (const k in FAMILY) post[k] = (1 - w) * model.post[k] + w * (heur && heur.post[k] || 0);
     return post;
   }
@@ -987,6 +1022,6 @@
   }
 
   const api = { SONGS, VENUES, KIND, RELATED, CONF_STEPS, MIN_MATCH, NAME_HINTS, GENRE_HINTS, fromOsm, fromOsmAll, searchSongs, tasteVector, scoreVenue, search, dayList, dayInfo, confLabel, haversineKm,
-    analyzeAudio, describeAudio, familiesFromScores, blendFamilies, fromFam, MODEL_MAP, vibeFromAudio, rhythmFeatures, soundFromAudio, listenFields, setBands, classifyFeatures, tagsFromFamilies, FAMILY, spectralBands, listenQuality, nearbyVenues, sanitizeListen, applyListens, nightOfDate, hintTags, nameKey, makeMatcher, eventEvidence, addEvidence, applyEvents, flyerPrompt, parseFlyerReply, extractJson, parseCsv, importFileText, importObjects, parseDateLoose, hash };
+    analyzeAudio, describeAudio, equalizeForModel, familiesFromScores, blendFamilies, fromFam, MODEL_MAP, vibeFromAudio, rhythmFeatures, soundFromAudio, listenFields, setBands, classifyFeatures, tagsFromFamilies, FAMILY, spectralBands, listenQuality, nearbyVenues, sanitizeListen, applyListens, nightOfDate, hintTags, nameKey, makeMatcher, eventEvidence, addEvidence, applyEvents, flyerPrompt, parseFlyerReply, extractJson, parseCsv, importFileText, importObjects, parseDateLoose, hash };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TS = api;
 })(typeof self !== 'undefined' ? self : this);

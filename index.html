@@ -36,7 +36,7 @@ button{font:inherit;color:inherit}
 @media (max-width:899px){html,body{height:auto}.app{display:flex;flex-direction:column;height:auto}.rail{display:contents}.rail>*{margin:0 16px 16px}.top{order:1;margin-top:18px!important}#controls{order:2}.mapwrap{order:3}#results{order:4}.how{order:5}}
 </style>
 <header class="top">
-  <h1>Ethu Mood? <span id="ver" title="Page version">v14 · 11 Dec 22:31</span></h1>
+  <h1>Ethu Mood? <span id="ver" title="Page version">v15 · 11 Dec 22:50</span></h1>
   <p>Hold your phone to the music you like. We rank the bars and clubs around you in Barcelona that play that kind of sound.</p>
   <span class="badge" id="badge"></span>
 </header>
@@ -216,7 +216,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
 </main>
 </div>
 
-<script src="core.js?v=14"></script>
+<script src="core.js?v=15"></script>
 <script>
 (function () {
   'use strict';
@@ -371,7 +371,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   function refresh() { compute(); renderResults(); renderMap(); }
   function renderAll() { renderDataset(); renderChips(); renderDays(); renderRadius(); refresh(); }
 
-  fetch('venues.json?v=14').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  fetch('venues.json?v=15').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(rows => { state.osm = TS.fromOsmAll(rows); renderAll(); applyAll(); })
     .catch(() => { state.osmFailed = true; state.dataset = 'demo'; renderAll(); });
 
@@ -583,7 +583,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     if (M.state !== 'idle' || window.__STANDALONE__ || !/^https?:$/.test(location.protocol)) return;
     M.state = 'loading'; modelNote();
     try {
-      const mod = await import('./mp/audio_bundle.mjs?v=14');
+      const mod = await import('./mp/audio_bundle.mjs?v=15');
       const fileset = await mod.FilesetResolver.forAudioTasks('./mp/wasm');
       M.clf = await mod.AudioClassifier.createFromOptions(fileset, { baseOptions: { modelAssetPath: './mp/yamnet.tflite' }, maxResults: -1 });
       M.state = 'ready';
@@ -593,8 +593,8 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   function modelScores(x, sr) {
     if (M.state !== 'ready') return null;
     try {
-      const agg = {};
-      for (const R of M.clf.classify(x, sr)) for (const c of R.classifications[0].categories) agg[c.categoryName] = Math.max(agg[c.categoryName] || 0, c.score);
+      const agg = {}, eq = TS.equalizeForModel(x, sr);   // as recorded, and with the speaker/mic colouring evened out: keep the better score of each class
+      for (const [sig, rate] of [[x, sr], [eq.x, eq.sr]]) for (const R of M.clf.classify(sig, rate)) for (const c of R.classifications[0].categories) agg[c.categoryName] = Math.max(agg[c.categoryName] || 0, c.score);
       return agg;
     } catch (e) { return null; }
   }
