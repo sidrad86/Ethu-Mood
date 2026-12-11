@@ -570,7 +570,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   const M = { state: 'idle', clf: null };
   function modelNote() {
     const el = $('#modelnote'); if (!el) return;
-    el.textContent = M.state === 'loading' ? 'Loading the sound model (about 8 MB, first time only)…' : M.state === 'ready' ? 'Sound model ready: runs on this device, no audio leaves it.' : M.state === 'failed' ? 'Sound model not available, using the simpler beat-based guess.' : '';
+    el.textContent = M.state === 'loading' ? 'Loading the sound model (up to 25 MB, first time only)…' : M.state === 'ready' ? 'Sound model ready: runs on this device, no audio leaves it.' : M.state === 'failed' ? 'Sound model not available, using the simpler beat-based guess.' : '';
   }
   async function loadModel() {
     if (M.state !== 'idle' || window.__STANDALONE__ || !/^https?:$/.test(location.protocol)) return;
