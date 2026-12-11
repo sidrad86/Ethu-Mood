@@ -3006,6 +3006,8 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     const have = f.kickEvery != null && f.bassConc != null;
     const weak = f.conf != null && f.conf < .15; // barely any steady beat (live drums, jazz, a far-off speaker): the tempo is not trusted
     const v = { bass: f.bs != null ? f.bs : f.bass, conf: f.conf, high: f.hs != null ? f.hs : f.bright, flat: f.flat, kickEvery: f.kickEvery, bassConc: f.bassConc, hatOff: f.hatOff, sync: f.sync };
+    // A laptop or phone speaker plus a phone mic has almost no bass, so "no bass" says something about the speaker, not the music
+    if (v.bass != null && v.bass < .05) { v.bass = null; v.bassConc = null; v.kickEvery = null; }
     const ll = {};
     for (const k in FAMILY) {
       const F = FAMILY[k]; let s = weak ? 0 : 2.5 * Math.log(.05 + tempoFit(f.bpm, F.t));
@@ -3395,7 +3397,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     const snd = TS.soundFromAudio(f);
     if (!snd || !Object.keys(snd.tags).length) { soundMsg('Could not tell the style of that sound.', true); return; }
     state.sounds.push(Object.assign({ name }, snd));
-    const dbg = 'Measured: level ' + Math.round(f.rmsDb) + ' dB · beat strength ' + (f.conf == null ? '?' : f.conf.toFixed(2)) + ' · bass ' + Math.round(100 * (f.bs != null ? f.bs : f.bass)) + '%' + (f.bpm ? ' · ~' + Math.round(f.bpm) + ' BPM' : '');
+    const dbg = 'Measured: level ' + Math.round(f.rmsDb) + ' dB · beat strength ' + (f.conf == null ? '?' : f.conf.toFixed(2)) + ' · bass ' + Math.round(100 * (f.bs != null ? f.bs : f.bass)) + '%' + (f.bpm ? ' · ~' + Math.round(f.bpm) + ' BPM' : '') + ' · treble ' + Math.round(100 * (f.hs || 0)) + '% · flat ' + (f.flat == null ? '?' : f.flat.toFixed(2)) + ' · kick ' + (f.kickEvery == null ? '?' : f.kickEvery.toFixed(2)) + ' · conc ' + (f.bassConc == null ? '?' : f.bassConc.toFixed(2)) + ' · hat ' + (f.hatOff == null ? '?' : f.hatOff.toFixed(2)) + ' · sync ' + (f.sync == null ? '?' : f.sync.toFixed(2));
     soundMsg((snd.family ? '' : 'The style is unclear, so this pick is a loose guide only. ') + dbg, !snd.family);
     renderChips(); refresh();
   }
