@@ -3006,7 +3006,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     const c = classifyFeatures(f);
     if (!c) return null;
     const weak = f.conf != null && f.conf < .15, sure = c.certainty >= (weak ? .5 : .35);
-    return { tags: tagsFromFamilies(c), family: sure ? FAMILY[c.top].label : '', certainty: c.certainty, bpm: weak ? null : f.bpm, weak };
+    return { tags: tagsFromFamilies(c), family: sure ? FAMILY[c.top].label : '', guess: FAMILY[c.top].label, certainty: c.certainty, bpm: weak ? null : f.bpm, weak };
   }
   function tagsFromFamilies(c) {
     if (!c) return {};
@@ -3065,7 +3065,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     const full = picks() >= 3;
     $('#count').textContent = picks() + ' of 3';
     $('#chips').innerHTML = state.sounds.map((s, i) =>
-      `<div class="song"><span><b>${esc(s.name)}</b> <i>${s.bpm == null ? 'no steady beat' : '~' + Math.round(s.bpm) + ' BPM'} · ${esc(s.family ? s.family.toLowerCase() : 'style unclear')}</i></span><button type="button" data-rmsound="${i}" aria-label="Remove ${esc(s.name)}">×</button></div>`).join('');
+      `<div class="song"><span><b>${esc(s.name)}</b> <i>${s.bpm == null ? 'no steady beat' : '~' + Math.round(s.bpm) + ' BPM'} · ${esc(s.family ? s.family.toLowerCase() : s.guess ? 'style unclear, maybe ' + s.guess.toLowerCase() : 'style unclear')}</i></span><button type="button" data-rmsound="${i}" aria-label="Remove ${esc(s.name)}">×</button></div>`).join('');
     for (const b of document.querySelectorAll('.soundbtn')) b.disabled = full || state.soundBusy;
   }
   function renderDays() {
@@ -3365,7 +3365,8 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     const snd = TS.soundFromAudio(f);
     if (!snd || !Object.keys(snd.tags).length) { soundMsg('Could not tell the style of that sound.', true); return; }
     state.sounds.push(Object.assign({ name }, snd));
-    soundMsg(snd.family ? '' : 'The style is unclear, so this pick is a loose guide only.', !snd.family);
+    const dbg = 'Measured: level ' + Math.round(f.rmsDb) + ' dB · beat strength ' + (f.conf == null ? '?' : f.conf.toFixed(2)) + ' · bass ' + Math.round(100 * (f.bs != null ? f.bs : f.bass)) + '%' + (f.bpm ? ' · ~' + Math.round(f.bpm) + ' BPM' : '');
+    soundMsg((snd.family ? '' : 'The style is unclear, so this pick is a loose guide only. ') + dbg, !snd.family);
     renderChips(); refresh();
   }
   function micError(e) {
