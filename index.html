@@ -2742,6 +2742,32 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   };
   const sumSq = x => { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return s; };
 
+  /* Tempo from band-wise onsets. A real pulse also repeats at 2x and 4x its period, so those add support,
+     which keeps the beat ahead of the faster subdivisions (hi-hat eighths) that fool a plain autocorrelation. */
+  function tempoFromBands(x, sr) {
+    const sb = spectralBands(x, sr); if (!sb) return null;
+    const m = sb.frames, hopT = sb.hopT, o = new Float64Array(m);
+    for (let b = 0; b < 4; b++) {
+      const e = sb.B[b], fl = new Float64Array(m); let sq = 0;
+      for (let f = 1; f < m; f++) { const d = Math.log1p(1e3 * Math.sqrt(e[f])) - Math.log1p(1e3 * Math.sqrt(e[f - 1])); fl[f] = d > 0 ? d : 0; sq += fl[f] * fl[f]; }
+      const r = Math.sqrt(sq / m) || 1; for (let f = 0; f < m; f++) o[f] += fl[f] / r;
+    }
+    let mean = 0; for (let f = 0; f < m; f++) mean += o[f]; mean /= m;
+    let r0 = 0; for (let f = 0; f < m; f++) { o[f] -= mean; r0 += o[f] * o[f]; }
+    r0 /= m; if (r0 < 1e-9) return null;
+    const lagMin = Math.round(60 / 200 / hopT), lagMax = Math.round(60 / 60 / hopT), ac = new Float64Array(4 * lagMax + 8);
+    for (let L = lagMin - 1; L <= 4 * lagMax + 1 && L < m - 8; L++) { let s = 0; for (let i = 0; i + L < m; i++) s += o[i] * o[i + L]; ac[L] = s / (m - L) / r0; }
+    const en = new Float64Array(lagMax + 2);
+    for (let L = lagMin; L <= lagMax; L++) en[L] = ac[L] + .5 * (ac[2 * L] || 0) + .25 * (ac[4 * L] || 0);
+    let best = -1, bestL = 0;
+    for (let L = lagMin + 1; L < lagMax; L++) {
+      const bpm = 60 / (L * hopT), prior = Math.exp(-.5 * Math.pow(Math.log2(bpm / 110) / .8, 2));
+      if (en[L] > en[L - 1] && en[L] >= en[L + 1] && en[L] * prior > best) { best = en[L] * prior; bestL = L; }
+    }
+    if (!bestL) return null;
+    return { bpm: 60 / (bestL * hopT), conf: Math.max(0, Math.min(1, ac[bestL])) };
+  }
+
   /* x: mono Float32Array in -1..1, sr: sample rate. Returns { ok, reason?, bpm, conf, rmsDb, bass, bright } */
   function analyzeAudio(x, sr) {
     const n = x.length;
@@ -2778,8 +2804,12 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     if (!bestL) return { ok: false, reason: 'no beat', rmsDb };
     const a = ac[bestL - 1], b = ac[bestL], c = ac[bestL + 1], den = a - 2 * b + c;
     const L = bestL + (den ? .5 * (a - c) / den : 0);
-    const conf = Math.max(0, Math.min(1, ac[bestL]));
-    return { ok: conf >= .08, reason: conf >= .08 ? '' : 'no clear beat', weak: conf < .15, bpm: 60 / (L * secPerLag), conf, rmsDb, bass, bright };
+    let conf = Math.max(0, Math.min(1, ac[bestL])), bpmOut = 60 / (L * secPerLag), alt = false;
+    if (conf < .15) { // second opinion for dense or compressed music (live bands, loud phone recordings): same idea on frequency bands, beats must repeat over bars
+      const t2 = tempoFromBands(x, sr);
+      if (t2 && t2.conf >= .22 && t2.conf > conf) { conf = t2.conf; bpmOut = t2.bpm; alt = true; }
+    }
+    return { ok: conf >= .08, reason: conf >= .08 ? '' : 'no clear beat', weak: conf < .15, alt, bpm: bpmOut, conf, rmsDb, bass, bright };
   }
 
   /* Rough tempo ranges where each style lives on a dance floor. Tempo alone cannot tell neighbours apart,
