@@ -20,6 +20,7 @@ button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
     #ver { font-size: 12px; font-weight: 500; color: var(--muted, #8b93a7); border: 1px solid currentColor; border-radius: 999px; padding: 2px 8px; margin-left: 6px; vertical-align: middle; white-space: nowrap; }
+    .linkbtn { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -35,7 +36,7 @@ button{font:inherit;color:inherit}
 @media (max-width:899px){html,body{height:auto}.app{display:flex;flex-direction:column;height:auto}.rail{display:contents}.rail>*{margin:0 16px 16px}.top{order:1;margin-top:18px!important}#controls{order:2}.mapwrap{order:3}#results{order:4}.how{order:5}}
 </style>
 <header class="top">
-  <h1>Ethu Mood? <span id="ver" title="Page version">v13 · 11 Dec 22:22</span></h1>
+  <h1>Ethu Mood? <span id="ver" title="Page version">v14 · 11 Dec 22:31</span></h1>
   <p>Hold your phone to the music you like. We rank the bars and clubs around you in Barcelona that play that kind of sound.</p>
   <span class="badge" id="badge"></span>
 </header>
@@ -80,6 +81,7 @@ button{font:inherit;color:inherit}
     </div>
     <div class="lvl2" id="lvlbox2" hidden><span id="lvl2"></span></div>
     <p class="hint" id="modelnote" role="status"></p>
+    <p class="hint" id="savewrap" hidden><button type="button" id="savewav" class="linkbtn">Save this recording as a file (only if you want to send it to Claude)</button></p>
     <p class="hint" id="soundmsg" role="status">Hold your phone towards the music. We find places that play that kind of sound. Add up to three sounds.</p>
   </div>
   <div>
@@ -214,7 +216,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
 </main>
 </div>
 
-<script src="core.js?v=13"></script>
+<script src="core.js?v=14"></script>
 <script>
 (function () {
   'use strict';
@@ -369,7 +371,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   function refresh() { compute(); renderResults(); renderMap(); }
   function renderAll() { renderDataset(); renderChips(); renderDays(); renderRadius(); refresh(); }
 
-  fetch('venues.json?v=13').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  fetch('venues.json?v=14').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(rows => { state.osm = TS.fromOsmAll(rows); renderAll(); applyAll(); })
     .catch(() => { state.osmFailed = true; state.dataset = 'demo'; renderAll(); });
 
@@ -471,7 +473,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   }
   async function record(secs, tick) {
     if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) throw { why: 'no-mic' };
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).catch(e => { throw { why: 'mic', name: e && e.name, policy: policyBlocks('microphone') }; });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: { ideal: false }, noiseSuppression: { ideal: false }, autoGainControl: { ideal: false }, voiceIsolation: { ideal: false }, channelCount: { ideal: 1 } } }).catch(e => { throw { why: 'mic', name: e && e.name, policy: policyBlocks('microphone') }; });
     const Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx(), src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1), chunks = []; let n = 0;
     proc.onaudioprocess = e => {
@@ -482,10 +484,14 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     src.connect(proc); proc.connect(ctx.destination);
     await new Promise(r => setTimeout(r, secs * 1000));
     proc.onaudioprocess = null; try { src.disconnect(); proc.disconnect(); } catch (e) { /* ignore */ }
+    let st = {}; try { st = stream.getAudioTracks()[0].getSettings(); } catch (e) { /* ignore */ }
     stream.getTracks().forEach(t => t.stop());
     const sr = ctx.sampleRate; ctx.close().catch(() => {});
+    const onoff = v => v === true ? 'on' : v === false ? 'off' : '?';
+    const mic = 'echo ' + onoff(st.echoCancellation) + ', noise-suppression ' + onoff(st.noiseSuppression) + ', auto-gain ' + onoff(st.autoGainControl) + ', ' + sr + ' Hz';
     const x = new Float32Array(n); let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; }
-    return { x, sr };
+    M.last = { x, sr };
+    return { x, sr, mic };
   }
 
   async function startListen() {
@@ -557,7 +563,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     const snd = TS.soundFromAudio(f);
     if (!snd || !Object.keys(snd.tags).length) { soundMsg('Could not tell the style of that sound.', true); return; }
     state.sounds.push(Object.assign({ name }, snd));
-    const dbg = (f.heard && f.heard.length ? 'Heard: ' + f.heard.join(', ') + '. ' : '') + (f.top ? 'Model: ' + f.top + '. ' : '') + 'Measured: level ' + Math.round(f.rmsDb) + ' dB · beat strength ' + (f.conf == null ? '?' : f.conf.toFixed(2)) + ' · bass ' + Math.round(100 * (f.bs != null ? f.bs : f.bass)) + '%' + (f.bpm ? ' · ~' + Math.round(f.bpm) + ' BPM' : '') + ' · treble ' + Math.round(100 * (f.hs || 0)) + '% · flat ' + (f.flat == null ? '?' : f.flat.toFixed(2)) + ' · kick ' + (f.kickEvery == null ? '?' : f.kickEvery.toFixed(2)) + ' · conc ' + (f.bassConc == null ? '?' : f.bassConc.toFixed(2)) + ' · hat ' + (f.hatOff == null ? '?' : f.hatOff.toFixed(2)) + ' · sync ' + (f.sync == null ? '?' : f.sync.toFixed(2));
+    const dbg = (f.heard && f.heard.length ? 'Heard: ' + f.heard.join(', ') + '. ' : '') + (f.top ? 'Model: ' + f.top + '. ' : '') + (f.mic ? 'Mic: ' + f.mic + '. ' : '') + 'Measured: level ' + Math.round(f.rmsDb) + ' dB · beat strength ' + (f.conf == null ? '?' : f.conf.toFixed(2)) + ' · bass ' + Math.round(100 * (f.bs != null ? f.bs : f.bass)) + '%' + (f.bpm ? ' · ~' + Math.round(f.bpm) + ' BPM' : '') + ' · treble ' + Math.round(100 * (f.hs || 0)) + '% · flat ' + (f.flat == null ? '?' : f.flat.toFixed(2)) + ' · kick ' + (f.kickEvery == null ? '?' : f.kickEvery.toFixed(2)) + ' · conc ' + (f.bassConc == null ? '?' : f.bassConc.toFixed(2)) + ' · hat ' + (f.hatOff == null ? '?' : f.hatOff.toFixed(2)) + ' · sync ' + (f.sync == null ? '?' : f.sync.toFixed(2));
     soundMsg((snd.family ? '' : 'The style is unclear, so this pick is a loose guide only. ') + dbg, !snd.family);
     renderChips(); refresh();
   }
@@ -577,7 +583,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     if (M.state !== 'idle' || window.__STANDALONE__ || !/^https?:$/.test(location.protocol)) return;
     M.state = 'loading'; modelNote();
     try {
-      const mod = await import('./mp/audio_bundle.mjs?v=13');
+      const mod = await import('./mp/audio_bundle.mjs?v=14');
       const fileset = await mod.FilesetResolver.forAudioTasks('./mp/wasm');
       M.clf = await mod.AudioClassifier.createFromOptions(fileset, { baseOptions: { modelAssetPath: './mp/yamnet.tflite' }, maxResults: -1 });
       M.state = 'ready';
@@ -596,11 +602,24 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   function withModel(f, rec) {
     if (f && !f.ok && (f.reason === 'too quiet' || f.reason === 'too short')) return f;
     const m = TS.familiesFromScores(modelScores(rec.x, rec.sr));
-    if (!m) return f;
+    if (!m) return f && f.ok ? Object.assign({}, f, { mic: rec.mic }) : f;
     const heur = f && f.ok ? TS.classifyFeatures(f) : null, fam = TS.blendFamilies(m, heur);
     const base = f && f.ok ? f : { ok: true, bpm: 100, conf: .05, rmsDb: f && f.rmsDb != null ? f.rmsDb : -40, bass: 0, bright: 0 };
-    return Object.assign({}, base, { fam, heard: m.heard, top: m.top });
+    return Object.assign({}, base, { fam, heard: m.heard, top: m.top, mic: rec.mic });
   }
+
+  function wavBlob(x, sr) {
+    const n = x.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+    return new Blob([b], { type: 'audio/wav' });
+  }
+  $('#savewav').addEventListener('click', () => {
+    if (!M.last) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(wavBlob(M.last.x, M.last.sr)); a.download = 'ethu-mood-recording.wav';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
   async function hearNow() {
     if (state.soundBusy || L.recording || picks() >= 3) return;
     state.soundBusy = L.recording = true; renderChips(); soundMsg('Listening… hold the phone towards the speakers.'); $('#lvlbox2').hidden = false;
@@ -608,7 +627,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
       const rec = await record(10, (lv, left) => { $('#lvl2').style.width = lv + '%'; soundMsg('Listening… ' + left + ' s'); });
       const f = withModel(TS.describeAudio(rec.x, rec.sr), rec);
       if (!f.ok) { soundMsg(f.reason === 'too quiet' ? 'Too quiet to hear music. Get closer to the speakers.' : 'No steady beat found, so I cannot read the style. Try closer to the speakers, or a part of the song with drums.', true); return; }
-      addSound(f, 'Heard just now');
+      addSound(f, 'Heard just now'); $('#savewrap').hidden = false;
     } catch (e) { soundMsg(micError(e), true); }
     finally { state.soundBusy = L.recording = false; $('#lvlbox2').hidden = true; renderChips(); }
   }
