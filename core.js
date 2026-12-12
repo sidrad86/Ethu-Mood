@@ -735,7 +735,7 @@
   const nightOfDate = d => isoOf(new Date(d.getTime() - 6 * 36e5));   // 01:00 on Saturday still belongs to Friday night
   const num = (v, lo, hi) => { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
   const listenQuality = (distM, conf) => {
-    const prox = distM <= 40 ? 1 : distM >= 100 ? 0 : 1 - .6 * (distM - 40) / 60;
+    const prox = distM <= 50 ? 1 : distM >= 150 ? 0 : 1 - .6 * (distM - 50) / 100; // GPS indoors is often off by 30-60 m
     return prox * (.6 + .4 * Math.min(1, conf / .5));
   };
   function nearbyVenues(venues, loc, maxM) {

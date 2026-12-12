@@ -36,7 +36,7 @@ button{font:inherit;color:inherit}
 @media (max-width:899px){html,body{height:auto}.app{display:flex;flex-direction:column;height:auto}.rail{display:contents}.rail>*{margin:0 16px 16px}.top{order:1;margin-top:18px!important}#controls{order:2}.mapwrap{order:3}#results{order:4}.how{order:5}}
 </style>
 <header class="top">
-  <h1>Ethu Mood? <span id="ver" title="Page version">v15 · 11 Dec 22:50</span></h1>
+  <h1>Ethu Mood? <span id="ver" title="Page version">v16 · 12 Dec 18:20</span></h1>
   <p>Hold your phone to the music you like. We rank the bars and clubs around you in Barcelona that play that kind of sound.</p>
   <span class="badge" id="badge"></span>
 </header>
@@ -129,6 +129,7 @@ button{font:inherit;color:inherit}
       <div class="row"><button type="button" class="btn primary" id="listensend">Add this listen</button><button type="button" class="btn" id="listendrop">Discard</button></div>
     </div>
     <p id="sharenote"></p>
+    <p class="hint"><button type="button" id="exportl" class="linkbtn">Download my saved listens (numbers only, no audio)</button></p>
   </div>
 </details>
 
@@ -216,7 +217,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
 </main>
 </div>
 
-<script src="core.js?v=15"></script>
+<script src="core.js?v=16"></script>
 <script>
 (function () {
   'use strict';
@@ -371,7 +372,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   function refresh() { compute(); renderResults(); renderMap(); }
   function renderAll() { renderDataset(); renderChips(); renderDays(); renderRadius(); refresh(); }
 
-  fetch('venues.json?v=15').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  fetch('venues.json?v=16').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(rows => { state.osm = TS.fromOsmAll(rows); renderAll(); applyAll(); })
     .catch(() => { state.osmFailed = true; state.dataset = 'demo'; renderAll(); });
 
@@ -474,6 +475,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   async function record(secs, tick) {
     if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) throw { why: 'no-mic' };
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: { ideal: false }, noiseSuppression: { ideal: false }, autoGainControl: { ideal: false }, voiceIsolation: { ideal: false }, channelCount: { ideal: 1 } } }).catch(e => { throw { why: 'mic', name: e && e.name, policy: policyBlocks('microphone') }; });
+    let wake = null; try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may sleep: keep the phone awake */ }
     const Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx(), src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1), chunks = []; let n = 0;
     proc.onaudioprocess = e => {
@@ -484,6 +486,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     src.connect(proc); proc.connect(ctx.destination);
     await new Promise(r => setTimeout(r, secs * 1000));
     proc.onaudioprocess = null; try { src.disconnect(); proc.disconnect(); } catch (e) { /* ignore */ }
+    try { if (wake) wake.release(); } catch (e) { /* ignore */ }
     let st = {}; try { st = stream.getAudioTracks()[0].getSettings(); } catch (e) { /* ignore */ }
     stream.getTracks().forEach(t => t.stop());
     const sr = ctx.sampleRate; ctx.close().catch(() => {});
@@ -501,14 +504,15 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     try {
       msg('Finding where you are…');
       const pos = await getPosition();
-      const near = TS.nearbyVenues(state.osm, { lat: pos.latitude, lon: pos.longitude }, 100).slice(0, 4);
-      if (!near.length) { msg(`No venue in our data within 100 m of you${pos.accuracy ? ` (GPS accuracy about ${Math.round(pos.accuracy)} m)` : ''}. Get closer to the entrance and try again.`, true); return; }
-      if (pos.accuracy > 80) { msg(`GPS is too vague right now (about ${Math.round(pos.accuracy)} m). Step outside or wait a moment and try again.`, true); return; }
+      const near = TS.nearbyVenues(state.osm, { lat: pos.latitude, lon: pos.longitude }, 150).slice(0, 5);
+      if (!near.length) { msg(`No venue in our data within 150 m of you${pos.accuracy ? ` (GPS accuracy about ${Math.round(pos.accuracy)} m)` : ''}. Get closer to the entrance and try again.`, true); return; }
+      if (pos.accuracy > 150) { msg(`GPS is too vague right now (about ${Math.round(pos.accuracy)} m). Step near a window or the entrance, wait a few seconds and try again.`, true); return; }
       msg('Listening… hold the phone towards the speakers.'); $('#lvlbox').hidden = false;
       const rec = await record(10, (lv, left) => { $('#lvl').style.width = lv + '%'; $('#timer').textContent = left + ' s'; });
       $('#lvlbox').hidden = true; $('#timer').textContent = '';
       const f = withModel(TS.describeAudio(rec.x, rec.sr), rec);
       if (!f.ok) { msg(f.reason === 'too quiet' ? 'It was too quiet to hear music. Get closer to the speakers.' : 'No steady beat found. Get closer to the speakers and try again, or it may be live music with no clear beat.', true); return; }
+      $('#savewrap').hidden = false;
       L.pending = { f, near, pick: near.length === 1 || near[1].m - near[0].m > 25 ? near[0].venue.id : null };
       msg('');
       showResult();
@@ -547,7 +551,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
       }
     } else { saveLocal(merge(localItems())); note = ' Saved on this device.'; }
     L.pending = null; $('#resbox').hidden = true;
-    msg('Thanks! Your listen is added.' + note);
+    msg('Thanks! Your listen at ' + hit.venue.name + ' is added.' + note + ' Scroll down to the results to see it count.');
     applyAll();
   }
 
@@ -555,6 +559,12 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
   $('#listensend').addEventListener('click', sendListen);
   $('#listendrop').addEventListener('click', () => { L.pending = null; $('#resbox').hidden = true; msg(''); });
   $('#pickopts').addEventListener('click', e => { const b = e.target.closest('[data-pickv]'); if (b && L.pending) { L.pending.pick = b.dataset.pickv; showResult(); } });
+
+  $('#exportl').addEventListener('click', () => {
+    const items = L.shared ? L.mine : localItems(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'Ethu Mood?', exported: new Date().toISOString(), listens: items }, null, 1)], { type: 'application/json' }));
+    a.download = 'ethu-mood-listens.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
   renderShareNote();
 
   /* ---------- use a sound as your taste: listen now, or upload a clip. Audio never leaves the device. ---------- */
@@ -583,7 +593,7 @@ details.why summary{cursor:pointer;color:var(--accent);width:max-content}
     if (M.state !== 'idle' || window.__STANDALONE__ || !/^https?:$/.test(location.protocol)) return;
     M.state = 'loading'; modelNote();
     try {
-      const mod = await import('./mp/audio_bundle.mjs?v=15');
+      const mod = await import('./mp/audio_bundle.mjs?v=16');
       const fileset = await mod.FilesetResolver.forAudioTasks('./mp/wasm');
       M.clf = await mod.AudioClassifier.createFromOptions(fileset, { baseOptions: { modelAssetPath: './mp/yamnet.tflite' }, maxResults: -1 });
       M.state = 'ready';
